@@ -1,0 +1,24 @@
+{
+  "current": {
+    "README.md|deployed-host|36bad03b69298eb8beea4ac7db79902e75317ccac656973a2962d2a2019fc0ae": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "app/static/word-export.js|uuid-key|b55d1076c4b420f097eaf7b2606a8f4a20a68c564c69bfa20a17690450932d53": "Exact vendor document-schema / Flash class identifier; not an authentication credential.",
+    "app/static/word-export.js|uuid-key|cc08062a6d5bb7609ccb43bfa201a2819990344293415e26a6dd36dae8821964": "Exact vendor document-schema / Flash class identifier; not an authentication credential."
+  },
+  "history": {
+    "README.md|deployed-host|36bad03b69298eb8beea4ac7db79902e75317ccac656973a2962d2a2019fc0ae|30a8b4aa8ed6cdd87e1faf6e6074b68ab7c0c109": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "app/static/word-export.js|uuid-key|b55d1076c4b420f097eaf7b2606a8f4a20a68c564c69bfa20a17690450932d53|609219f340866a9491ff0bcf79dad86d3b47a9b4": "Exact vendor document-schema / Flash class identifier; not an authentication credential.",
+    "app/static/word-export.js|uuid-key|cc08062a6d5bb7609ccb43bfa201a2819990344293415e26a6dd36dae8821964|609219f340866a9491ff0bcf79dad86d3b47a9b4": "Exact vendor document-schema / Flash class identifier; not an authentication credential.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|b2325ea472a431bd1459b4adeecf5d6766b8dcbf": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|36dbd31d81b7edf95a410a2c2bc4bc2c81c30a2e": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|f249173c3c0730d4d47273840c6e730e22e37cd0": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|1159f583f7fa07d24edffd8c0711f6ca3afdf514": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|3804ecb1ed4c8bb0e5c459ed5fedce3887242925": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|c853d8ae00ee7c80f36cbd2f77958b21aa2214ff": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|2ee8a09a130d7b61f28a35f8074fbba11c27cf72": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|5c5752cc81a46b208059177f6b75f5a0ef0c5d7e33e1fae6b39ce1d1cbcdf833|b80aa40865443cb1abec5993cc0e04e463c4b5b9": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|27f288ab8f968d620118a49d53f65e21d6d7123f8f0bde28bc491262c7fab303|95d17f6a1803f770f639c8c941e9399a7076b817": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|27f288ab8f968d620118a49d53f65e21d6d7123f8f0bde28bc491262c7fab303|674600747abd3bedba35be99625555e40378ad6e": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|27f288ab8f968d620118a49d53f65e21d6d7123f8f0bde28bc491262c7fab303|94b56f94971ad001788146226395ba08bbb98bf5": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
+    "README.md|deployed-host|27f288ab8f968d620118a49d53f65e21d6d7123f8f0bde28bc491262c7fab303|0ceb2a7766aeaa004ac688b6bfc4d868baa52de2": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted."
+  }
+}
