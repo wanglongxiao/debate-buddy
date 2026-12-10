@@ -8,6 +8,7 @@ import secrets
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit, urlunsplit
 
@@ -32,6 +33,7 @@ from app.models import (
     PackVersion,
     UserProfile,
 )
+from app.tos_credentials import TosCredentials, VefaasRoleCredentials
 
 class PackOperationBusyError(RuntimeError):
     pass
@@ -46,8 +48,10 @@ class TosGenerationRepository:
     def __init__(
         self,
         *,
-        access_key: str,
-        secret_key: str,
+        access_key: Optional[str] = None,
+        secret_key: Optional[str] = None,
+        session_token: Optional[str] = None,
+        credentials_provider: Optional[VefaasRoleCredentials] = None,
         endpoint: str,
         region: str,
         bucket: str,
@@ -58,12 +62,49 @@ class TosGenerationRepository:
         self.bucket = bucket
         self.prefix = prefix.strip("/")
         self.retention_days = retention_days
-        self.client = client or boto3.client(
+        self.region = region
+        self.credentials_provider = credentials_provider
+        self._client_override = client
+        self._client = None
+        self._client_credentials = None
+        self._client_lock = Lock()
+        self._endpoint = self._s3_endpoint(endpoint)
+        self._static_credentials = None
+        if credentials_provider is None and client is None:
+            if not access_key or not secret_key:
+                raise ValueError("Static TOS authentication requires BYTEPLUS_AK and BYTEPLUS_SK.")
+            self._static_credentials = TosCredentials(
+                access_key, secret_key, session_token or ""
+            )
+
+    @property
+    def client(self):
+        if self._client_override is not None:
+            return self._client_override
+        credentials = (
+            self.credentials_provider.get()
+            if self.credentials_provider is not None
+            else self._static_credentials
+        )
+        with self._client_lock:
+            if self._client is None or self._client_credentials != credentials:
+                self._client = self._build_client(credentials)
+                self._client_credentials = credentials
+            return self._client
+
+    @client.setter
+    def client(self, value):
+        self._client_override = value
+
+    def _build_client(self, credentials: TosCredentials):
+        # Each client has an immutable signer; rotation never edits in-flight calls.
+        return boto3.session.Session().client(
             "s3",
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            endpoint_url=self._s3_endpoint(endpoint),
-            region_name=region,
+            aws_access_key_id=credentials.access_key,
+            aws_secret_access_key=credentials.secret_key,
+            aws_session_token=credentials.session_token or None,
+            endpoint_url=self._endpoint,
+            region_name=self.region,
             config=Config(
                 signature_version="s3v4",
                 s3={"addressing_style": "virtual"},
@@ -73,7 +114,6 @@ class TosGenerationRepository:
                 max_pool_connections=32,
             ),
         )
-        self.region = region
 
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize_sync)

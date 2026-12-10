@@ -2,6 +2,7 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 from app.live_models import LiveRecord, LiveSession
 from app.tos_repository import TosGenerationRepository
@@ -16,8 +17,9 @@ class LiveRepository:
         if not self.tos:
             return  # Tables are migrated with the main SQLite repository.
         rules = await asyncio.to_thread(
-            self.repository.client.get_bucket_lifecycle_configuration,
-            Bucket=self.repository.bucket,
+            lambda: self.repository.client.get_bucket_lifecycle_configuration(
+                Bucket=self.repository.bucket
+            )
         )
         live_prefix = self.repository._key("live/")
         for rule in rules.get("Rules", []):
@@ -106,8 +108,13 @@ class LiveRepository:
                 if limit and len(objects) > limit:
                     objects = objects[:6] + objects[-(limit - 6):]
                 keys = [item["Key"] for item in objects]
+                # ThreadPoolExecutor does not inherit request ContextVars.
+                contexts = [(copy_context(), key) for key in keys]
                 with ThreadPoolExecutor(max_workers=8) as pool:
-                    payloads = list(pool.map(lambda key: self.repository._get_json(key)[0], keys))
+                    payloads = list(pool.map(
+                        lambda item: item[0].run(self.repository._get_json, item[1])[0],
+                        contexts,
+                    ))
                 return sorted((p for p in payloads if p), key=lambda p: (p["captured_at"], p["event_id"]))
             with self.repository._connect() as conn:
                 if limit:

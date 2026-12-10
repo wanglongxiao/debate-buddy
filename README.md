@@ -45,6 +45,8 @@ short arguments, rebuttals, and role-specific Word speeches.
   password hashing
 - **360-day persistent history** using SQLite locally or BytePlus TOS in the
   cloud, with search, update sorting, deletion, and automatic expiration
+- **IAM role storage access** with temporary credentials, automatic client
+  rotation and no long-term account keys required for the hosted app
 - **Fast, multi-round refinements** with automatic or explicit section scope;
   each request searches fresh evidence for the new topics, then returns changed
   sections and preserves untouched content. New/modified words are blue relative
@@ -89,6 +91,10 @@ short arguments, rebuttals, and role-specific Word speeches.
 底部更新框支持自动选择相关章节，也可以指定更新范围。Word 导出可选择资料章节
 和目标辩位，多角色准备稿只加入目标角色的内容。实时分析入口位于顶部，
 我方发言显示续讲建议，对方发言显示反驳切入点与争点权衡。
+
+本地默认使用 SQLite，无需账号 AK/SK。在线服务通过 IAM 角色的临时凭证访问
+私有存储；模型和语音服务继续使用独立 API Key。生成、更新、版本恢复和实时分析
+均支持这一存储方式。
 
 ## Live Debate
 
@@ -178,10 +184,10 @@ summaries for a local copy. Questions and generated advice are not retained.
 | Service | How Debate Buddy Uses It |
 | --- | --- |
 | **BytePlus ModelArk** | Generates compact evidence-based packs, section updates, role speeches and live coaching. |
-| **BytePlus veFaaS** | Hosts the FastAPI application with one worker, request-level concurrency, and a minimum of one and maximum of one cloud instance. |
-| **BytePlus API Gateway** | Provides the public HTTPS endpoint, forwards all Web UI and API routes to veFaaS, and supports long-running generation requests. |
+| **BytePlus veFaaS** | Hosts the web application and its streaming APIs. |
+| **BytePlus API Gateway** | Provides HTTPS access to the Web UI and APIs. |
 | **BytePlus TOS** | Persists private user profiles, sessions, debate packs, messages, and versions across elastic instances, with 360-day lifecycle expiration for pack and session objects. |
-| **BytePlus IAM / STS** | Authenticates deployment operations through a local BytePlus CLI profile. Account access keys are never included in the application package. |
+| **BytePlus IAM / STS** | Supplies temporary role credentials for private storage access without long-term account keys. |
 
 ## How It Works
 
@@ -322,38 +328,31 @@ uvicorn app.main:app --reload --port 8000
 | `STORAGE_BACKEND` | No | `sqlite`, `tos`, or `disabled`; defaults to `sqlite` |
 | `ENABLE_LOCAL_HISTORY` | No | Legacy SQLite switch; defaults to `true` |
 | `DATABASE_PATH` | No | SQLite database path |
-| `BYTEPLUS_AK` | With TOS | BytePlus access key; set only as a secret |
-| `BYTEPLUS_SK` | With TOS | BytePlus secret key; set only as a secret |
+| `TOS_AUTH_MODE` | No | `auto` (default), `static`, or `iam` for runtime role credentials |
+| `BYTEPLUS_AK` | Static TOS | BytePlus access key; set only as a secret |
+| `BYTEPLUS_SK` | Static TOS | BytePlus secret key; set only as a secret |
+| `BYTEPLUS_SESSION_TOKEN` | No | Session token for locally supplied temporary TOS credentials |
 | `TOS_REGION` | With TOS | TOS region, such as `ap-southeast-1` |
-| `TOS_BUCKET` | With TOS | Private TOS bucket name; current deployment uses `debatebuddy` |
+| `TOS_BUCKET` | With TOS | Your private TOS bucket name |
 | `TOS_ENDPOINT` | With TOS | Native TOS endpoint; the app derives its S3-compatible endpoint |
 | `TOS_PREFIX` | No | Object prefix; defaults to `debate-buddy` |
 | `DATA_RETENTION_DAYS` | No | Debate pack retention; defaults to 360 days |
 | `RULES_CACHE_PATH` | No | Debate rules cache path |
 
-Never commit real credentials. Use `.env` locally and veFaaS environment
-variables in production.
+Never commit real credentials. Keep local settings in `.env`.
+Local development defaults to SQLite and needs no account AK/SK.
+TOS can use an IAM runtime role without storing long-term account keys.
+ModelArk and speech still use their own API keys.
 
-For TOS, configure a private bucket in `ap-southeast-1`:
+`TOS_AUTH_MODE=static` requires `BYTEPLUS_AK` and `BYTEPLUS_SK`; add
+`BYTEPLUS_SESSION_TOKEN` when supplying temporary credentials locally. Static
+mode does not refresh them. `auto` uses complete AK/SK first, or IAM when running
+inside veFaaS without complete keys. `iam` uses only credentials from the runtime
+role and never falls back to stored keys. Local requests cannot supply role
+credentials through HTTP headers.
 
-```dotenv
-STORAGE_BACKEND=tos
-TOS_REGION=ap-southeast-1
-TOS_BUCKET=debatebuddy
-TOS_ENDPOINT=https://tos-ap-southeast-1.bytepluses.com
-TOS_PREFIX=debate-buddy
-```
-
-Enable 360-day expiration only for `<TOS_PREFIX>/packs/` and
-`<TOS_PREFIX>/sessions/`; keep `<TOS_PREFIX>/live/` permanent. Bucket names
-and object keys use the configured values. Changing the bucket or prefix
-selects a separate data location; existing records are not moved automatically.
-The local Run action follows `.env`, including `STORAGE_BACKEND`.
-
-Cloud pack mutations use a separate TOS lease for each user and pack. Leases
-renew every 60 seconds and can be reclaimed after 300 seconds if an instance
-crashes. Cancelling generation releases the lease. TOS requests run outside
-the event loop with 5-second connection and 20-second read timeouts.
+Pack and session storage expires after 360 days; live summaries remain
+available. The local Run action follows `.env`, including `STORAGE_BACKEND`.
 
 ## API
 
@@ -363,9 +362,11 @@ the event loop with 5-second connection and 20-second read timeouts.
 curl http://127.0.0.1:8000/api/health
 ```
 
-The health response reports `storage_ready` and a sanitized `storage_error`.
+The health response reports `storage_ready`, `tos_auth_mode` and a sanitized `storage_error`.
 If TOS is temporarily unavailable, the Web UI and health endpoint continue to
 run in degraded mode while profile and history endpoints return HTTP 503.
+In IAM mode, storage initializes on the first request with complete runtime
+credentials. Until then, health reports `TosCredentialsUnavailable`.
 
 ### Generate a Debate Pack
 
@@ -402,7 +403,7 @@ curl -X DELETE http://127.0.0.1:8000/api/history/GENERATION_ID
 ```
 
 Local profiles, sessions, packs, messages, and versions are stored in SQLite.
-The public veFaaS deployment stores them in a private BytePlus TOS bucket so
+The hosted app stores them in private object storage so
 history remains available across elastic instances. Each browser starts as an
 isolated Guest; registering preserves that Guest's packs. Packs not updated for
 360 days are removed by both application cleanup and TOS lifecycle rules.
@@ -422,6 +423,21 @@ guidance.
 
 Tournament-specific rules should always take priority.
 
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q tests/test_tos_iam.py
+python3 scripts/security_scan.py
+python3 scripts/security_scan.py --history
+```
+
+The tracked regression suite covers credential rotation, missing or partial
+runtime headers, concurrent requests, streaming storage operations, guest
+isolation, version restore and live summaries. Real local and hosted smoke
+tests also exercised generation, fresh-evidence updates, history, live advice,
+ASR partial/final transcription and microphone release after pausing.
+
 ## Security and Privacy
 
 - The repository excludes `.env`, `uv.lock`, `.venv/`, `__pycache__/`,
@@ -429,9 +445,9 @@ Tournament-specific rules should always take priority.
   `run_vefaas.sh`, `build/`, `dist/`, `docs/`, and `scripts/`. Diagnostic logs,
   PID files, screenshot captures and debug-output directories are also ignored.
   Most local helper tests are ignored; selected regression tests are tracked.
-- BytePlus account AK/SK credentials are stored only in ignored local
-  configuration or veFaaS environment variables. They are never included in
-  Git commits or deployment archives.
+- The hosted app uses IAM role credentials for TOS. Local development uses
+  SQLite without account AK/SK. Optional static credentials belong only in
+  private configuration; they are never included in Git commits or archives.
 - ModelArk credentials are injected through environment variables.
 - The TOS bucket is private because it stores account data, session records,
   password hashes, and user-generated debate content.

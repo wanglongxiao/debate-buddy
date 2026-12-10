@@ -1,4 +1,5 @@
 .env
+.envrc
 uv.lock
 .venv/
 __pycache__/
@@ -65,3 +66,11 @@ dist/
 !/tests/test_audio_security.py
 !/tests/security.php
 !/tests/security_transport.php
+
+# Temporary BytePlus CLI exports stay local.
+sts.env
+sts.json
+
+# Preserve the IAM regression suite.
+!/tests/__init__.py
+!/tests/test_tos_iam.py

@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
     database_cleanup_interval_hours: int = Field(default=24, ge=1)
     byteplus_ak: Optional[str] = None
     byteplus_sk: Optional[str] = None
+    byteplus_session_token: Optional[str] = None
+    tos_auth_mode: Literal["auto", "static", "iam"] = "auto"
     tos_region: str = "ap-southeast-1"
     tos_bucket: Optional[str] = None
     tos_endpoint: str = "https://tos-ap-southeast-1.bytepluses.com"
@@ -84,12 +87,26 @@ class Settings(BaseSettings):
     @property
     def tos_ready(self) -> bool:
         return bool(
-            self.byteplus_ak
-            and self.byteplus_sk
-            and self.tos_bucket
+            self.tos_bucket
             and self.tos_endpoint
             and self.tos_region
+            and (
+                self.effective_tos_auth_mode == "iam"
+                or (self.byteplus_ak and self.byteplus_sk)
+            )
         )
+
+    @property
+    def vefaas_runtime(self) -> bool:
+        return bool(os.environ.get("_FAAS_RUNTIME_PORT"))
+
+    @property
+    def effective_tos_auth_mode(self) -> str:
+        if self.tos_auth_mode != "auto":
+            return self.tos_auth_mode
+        if self.byteplus_ak and self.byteplus_sk:
+            return "static"
+        return "iam" if self.vefaas_runtime else "static"
 
     @property
     def prompts_dir(self) -> Path:

@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from functools import wraps
 from inspect import signature
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -37,6 +37,7 @@ from app.models import (
 from app.services.generator import DebateGeneratorService
 from app.skills.debate_rules import DebateRulesSkill
 from app.tos_repository import PackOperationBusyError, TosGenerationRepository
+from app.tos_credentials import VefaasRoleCredentials
 
 SESSION_COOKIE = "debate_buddy_session"
 settings = get_settings()
@@ -54,12 +55,19 @@ def build_generation_repository():
     if settings.storage_backend == "tos":
         if not settings.tos_ready:
             raise RuntimeError(
-                "TOS storage requires BYTEPLUS_AK, BYTEPLUS_SK, TOS_BUCKET, "
-                "TOS_ENDPOINT, and TOS_REGION."
+                "TOS storage requires TOS_BUCKET, TOS_ENDPOINT, TOS_REGION and "
+                "either static credentials or TOS_AUTH_MODE=iam."
             )
+        provider = (
+            VefaasRoleCredentials(trusted_runtime=settings.vefaas_runtime)
+            if settings.effective_tos_auth_mode == "iam"
+            else None
+        )
         return TosGenerationRepository(
             access_key=settings.byteplus_ak,
             secret_key=settings.byteplus_sk,
+            session_token=settings.byteplus_session_token,
+            credentials_provider=provider,
             endpoint=settings.tos_endpoint,
             region=settings.tos_region,
             bucket=settings.tos_bucket,
@@ -77,6 +85,27 @@ live_storage_ready = False
 storage_ready = False
 storage_error: Optional[str] = None
 active_pack_operations = set()
+storage_initialization_lock: Optional[asyncio.Lock] = None
+
+
+def storage_credentials_provider():
+    if isinstance(generation_repository, TosGenerationRepository):
+        return generation_repository.credentials_provider
+    return None
+
+
+def storage_available(request: Optional[Request] = None) -> bool:
+    provider = storage_credentials_provider()
+    return storage_ready and (
+        provider is None
+        or (
+            provider.available
+            and (
+                request is None
+                or getattr(request.state, "tos_credentials_ready", False)
+            )
+        )
+    )
 
 
 @contextmanager
@@ -131,7 +160,10 @@ async def periodic_storage_cleanup() -> None:
         return
     interval_seconds = settings.database_cleanup_interval_hours * 60 * 60
     while True:
-        await asyncio.sleep(interval_seconds if storage_ready else 60)
+        await asyncio.sleep(interval_seconds if storage_available() else 60)
+        provider = storage_credentials_provider()
+        if provider is not None and not provider.available:
+            continue  # An idle Web function has no documented credential refresh API.
         try:
             if not storage_ready:
                 await initialize_storage()
@@ -145,6 +177,23 @@ async def periodic_storage_cleanup() -> None:
 
 
 async def initialize_storage() -> bool:
+    global storage_error, storage_initialization_lock
+    provider = storage_credentials_provider()
+    if provider is not None and not provider.available:
+        if not storage_ready:
+            # A normal cold start: credentials arrive with the first platform request.
+            storage_error = "TosCredentialsUnavailable"
+        return False
+    # Python 3.9 binds locks at creation; construct it on the running server loop.
+    if storage_initialization_lock is None:
+        storage_initialization_lock = asyncio.Lock()
+    async with storage_initialization_lock:
+        if provider is not None and storage_ready and live_storage_ready:
+            return True
+        return await _initialize_storage()
+
+
+async def _initialize_storage() -> bool:
     global storage_ready, storage_error, live_storage_ready
     if generation_repository is None:
         storage_ready = False
@@ -181,6 +230,8 @@ async def lifespan(_: FastAPI):
     cleanup_task = None
     if generation_repository is not None:
         await initialize_storage()
+        if storage_credentials_provider() is not None and not storage_ready:
+            logger.info("TOS IAM storage awaits credentials from a veFaaS request")
         cleanup_task = asyncio.create_task(periodic_storage_cleanup())
     else:
         logger.info("Profile and history storage is disabled")
@@ -209,9 +260,19 @@ templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 @app.middleware("http")
 async def user_session(request: Request, call_next):
+    provider = storage_credentials_provider()
+    scope = provider.bind(request.headers) if provider is not None else nullcontext(True)
+    with scope as ready:
+        request.state.tos_credentials_ready = ready
+        if provider is not None and ready and (not storage_ready or not live_storage_ready):
+            await initialize_storage()
+        return await handle_user_session(request, call_next)
+
+
+async def handle_user_session(request: Request, call_next):
     if (
         generation_repository is not None
-        and storage_ready
+        and storage_available(request)
         and not request.url.path.startswith("/static/")
     ):
         try:
@@ -239,7 +300,7 @@ async def user_session(request: Request, call_next):
 
 
 def require_history(request: Request):
-    if generation_repository is None or not storage_ready:
+    if generation_repository is None or not storage_available(request):
         raise HTTPException(
             status_code=503,
             detail=(
@@ -353,18 +414,20 @@ async def index(request: Request) -> HTMLResponse:
 
 
 @app.get("/api/health")
-async def health() -> dict[str, object]:
+async def health(request: Request = None) -> dict[str, object]:
     stored_generations = None
-    if generation_repository is not None and storage_ready:
+    if generation_repository is not None and storage_available(request):
         try:
             stored_generations = await generation_repository.count()
         except Exception as exc:
             mark_storage_unavailable(exc)
             logger.exception("Storage health check failed")
+    ready = storage_available(request)
+    provider = storage_credentials_provider()
     return {
         "status": (
             "degraded"
-            if generation_repository is not None and not storage_ready
+            if generation_repository is not None and not ready
             else "ok"
         ),
         "app": settings.app_name,
@@ -373,8 +436,17 @@ async def health() -> dict[str, object]:
         "refine_mode": "section-patch",
         "rules_loaded": rules_skill.status.loaded,
         "history_enabled": generation_repository is not None,
-        "storage_ready": storage_ready,
-        "storage_error": storage_error,
+        "storage_ready": ready,
+        "storage_error": (
+            "TosCredentialsUnavailable"
+            if provider is not None and not ready and not provider.available
+            else storage_error
+        ),
+        "tos_auth_mode": (
+            settings.effective_tos_auth_mode
+            if isinstance(generation_repository, TosGenerationRepository)
+            else None
+        ),
         "storage_backend": (
             settings.storage_backend
             if generation_repository is not None
@@ -383,7 +455,7 @@ async def health() -> dict[str, object]:
         "database_ready": (
             settings.database_path.exists()
             if generation_repository is not None
-            and storage_ready
+            and ready
             and settings.storage_backend == "sqlite"
             else False
         ),
@@ -467,7 +539,7 @@ async def update_profile(
 async def generate(payload: GenerateRequest, request: Request) -> GenerateResponse:
     try:
         response = await generator_service.generate(payload)
-        if generation_repository is not None and storage_ready:
+        if generation_repository is not None and storage_available(request):
             try:
                 user = request.state.user
                 await generation_repository.save(user.user_id, payload, response)
