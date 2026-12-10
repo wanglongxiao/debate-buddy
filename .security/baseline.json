@@ -5,6 +5,7 @@
     "app/static/word-export.js|uuid-key|cc08062a6d5bb7609ccb43bfa201a2819990344293415e26a6dd36dae8821964": "Exact vendor document-schema / Flash class identifier; not an authentication credential."
   },
   "history": {
+    "README.md|deployed-host|36bad03b69298eb8beea4ac7db79902e75317ccac656973a2962d2a2019fc0ae|f374a7782eb5e872612df67f46e1cc66effc3b9d": "Reviewed public demo entry retained in the TOS/IAM verification documentation; not a credential.",
     "README.md|deployed-host|36bad03b69298eb8beea4ac7db79902e75317ccac656973a2962d2a2019fc0ae|c455419bbc79c46c17fa5e8e8639a51a7afb90f2": "Reviewed public demo entry retained in the IAM documentation update; not a credential.",
     "README.md|deployed-host|36bad03b69298eb8beea4ac7db79902e75317ccac656973a2962d2a2019fc0ae|30a8b4aa8ed6cdd87e1faf6e6074b68ab7c0c109": "Audited historical public demo entry URL; not a credential. Current README experience entry is permitted.",
     "app/static/word-export.js|uuid-key|b55d1076c4b420f097eaf7b2606a8f4a20a68c564c69bfa20a17690450932d53|609219f340866a9491ff0bcf79dad86d3b47a9b4": "Exact vendor document-schema / Flash class identifier; not an authentication credential.",

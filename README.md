@@ -96,6 +96,10 @@ short arguments, rebuttals, and role-specific Word speeches.
 私有存储；模型和语音服务继续使用独立 API Key。生成、更新、版本恢复和实时分析
 均支持这一存储方式。
 
+冷启动时，“等待 veFaaS 请求提供临时凭证”是正常 INFO 提示。通过体验地址发起
+请求后，健康检查应显示 `storage_ready=true`、`tos_auth_mode=iam` 和
+`storage_error=null`。IAM 认证方式的改变不会自动迁移或更换存储桶。
+
 ## Live Debate
 
 Open **Live debate** in the header, or use the button on a preparation pack.
@@ -366,7 +370,16 @@ The health response reports `storage_ready`, `tos_auth_mode` and a sanitized `st
 If TOS is temporarily unavailable, the Web UI and health endpoint continue to
 run in degraded mode while profile and history endpoints return HTTP 503.
 In IAM mode, storage initializes on the first request with complete runtime
-credentials. Until then, health reports `TosCredentialsUnavailable`.
+credentials. The cold-start message
+`TOS IAM storage awaits credentials from a veFaaS request` is expected INFO
+output. After a request through the public Demo, a healthy service reports
+`storage_ready=true`, `tos_auth_mode=iam` and `storage_error=null`.
+Before credentials arrive, health may report `TosCredentialsUnavailable`;
+local SQLite health does not establish whether hosted IAM storage works.
+
+Changing IAM authentication does not move existing data or switch buckets.
+`TOS_BUCKET` selects the data location. Confirm application use, bucket
+ownership and stored content before removing a previous bucket.
 
 ### Generate a Debate Pack
 
